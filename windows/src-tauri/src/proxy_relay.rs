@@ -10,6 +10,7 @@
 //! This mirrors how anti-detect browsers handle authenticated proxies.
 
 use std::io;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -76,6 +77,7 @@ pub fn parse_authenticated_upstream(raw: &str) -> Option<UpstreamProxy> {
 pub struct ProxyRelay {
   pub port: u16,
   pub key: String,
+  upstream: Arc<RwLock<UpstreamProxy>>,
   task: JoinHandle<()>,
 }
 
@@ -83,11 +85,15 @@ impl ProxyRelay {
   pub async fn start(upstream: UpstreamProxy, key: String) -> io::Result<Self> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = listener.local_addr()?.port();
+    let shared = Arc::new(RwLock::new(upstream));
+    let shared_task = Arc::clone(&shared);
     let task = tokio::spawn(async move {
       loop {
         match listener.accept().await {
           Ok((stream, _)) => {
-            let up = upstream.clone();
+            // Read the current upstream per connection so a proxy
+            // change takes effect on the same port (see swap_upstream).
+            let up = shared_task.read().unwrap().clone();
             tokio::spawn(async move {
               let _ = handle_conn(stream, up).await;
             });
@@ -96,7 +102,20 @@ impl ProxyRelay {
         }
       }
     });
-    Ok(Self { port, key, task })
+    Ok(Self {
+      port,
+      key,
+      upstream: shared,
+      task,
+    })
+  }
+
+  /// Point this relay at a new upstream without changing the loopback
+  /// port, so the WebView2 proxy URL stays identical and its
+  /// environment does not need to be rebuilt for the change to apply.
+  pub fn swap_upstream(&mut self, upstream: UpstreamProxy, key: String) {
+    *self.upstream.write().unwrap() = upstream;
+    self.key = key;
   }
 
   pub fn stop(self) {

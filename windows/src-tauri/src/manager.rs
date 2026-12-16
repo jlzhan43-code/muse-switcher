@@ -589,12 +589,21 @@ impl AppManager {
       let effective = match parse_authenticated_upstream(px) {
         Some(upstream) => {
           let key = px.trim().to_string();
+          // Reuse the account's relay port across proxy changes:
+          // swapping the upstream in place keeps the WebView2 proxy
+          // URL identical, so the saved change applies on webview
+          // recreate without restarting the app.
           let existing = {
-            let st = self.inner.lock().await;
-            st.proxy_relays
-              .get(&acc.id)
-              .filter(|r| r.key == key)
-              .map(|r| r.port)
+            let mut st = self.inner.lock().await;
+            match st.proxy_relays.get_mut(&acc.id) {
+              Some(relay) => {
+                if relay.key != key {
+                  relay.swap_upstream(upstream.clone(), key.clone());
+                }
+                Some(relay.port)
+              }
+              None => None,
+            }
           };
           match existing {
             Some(port) => Some(format!("socks5://127.0.0.1:{port}")),
