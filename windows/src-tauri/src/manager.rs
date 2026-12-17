@@ -33,7 +33,10 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager};
 use tokio::sync::Mutex;
 use url::Url;
 
-const SIDEBAR_WIDTH: f64 = 284.0;
+// Frontend sidebar is 284px, but the child webview renders ~30px
+// left of its requested bounds on Windows, overlapping the sidebar;
+// compensate so the stage starts clear of it.
+const SIDEBAR_WIDTH: f64 = 314.0;
 const TOP_BAR_HEIGHT: f64 = 44.0;
 const ACCOUNT_SUBBAR_HEIGHT: f64 = 78.0;
 const SPLIT_HEADER_HEIGHT: f64 = 32.0;
